@@ -32,14 +32,11 @@ type presenceCheck struct {
 	BotId      uint64
 	Whitelabel bool
 	NoToken    bool
-	// Status is 0 when no HTTP response was received.
-	Status int
-	Body   []byte
-	Err    error
+	Status     int
+	Body       []byte
+	Err        error
 }
 
-// discordErrorCode only accepts a JSON object carrying a numeric code, so a
-// Cloudflare HTML page or a proxy error can never read as a Discord answer.
 func discordErrorCode(body []byte) (int, bool) {
 	var parsed struct {
 		Code *int `json:"code"`
@@ -51,9 +48,6 @@ func discordErrorCode(body []byte) (int, bool) {
 	return *parsed.Code, true
 }
 
-// classifyCheck treats a guild as absent only on Discord's own Unknown Guild
-// or Missing Access errors. A 401 is unknown for every bot: resetting a token
-// does not remove the bot user from its guilds.
 func classifyCheck(c presenceCheck) presence {
 	if c.NoToken {
 		return presenceUnknown
@@ -78,8 +72,6 @@ func classifyCheck(c presenceCheck) presence {
 	}
 }
 
-// decidePresence is present if any bot is in the guild, absent only if every
-// check positively says absent, and unknown otherwise.
 func decidePresence(checks []presenceCheck) presence {
 	if len(checks) == 0 {
 		return presenceUnknown
@@ -123,9 +115,6 @@ func describeChecks(checks []presenceCheck) string {
 	return strings.Join(parts, ", ")
 }
 
-// isBotInServer checks the public bot and every whitelabel bot mapped to the
-// guild. A non-nil error means presence could not be established and the guild
-// must be retried on a later run.
 func (d *Daemon) isBotInServer(ctx context.Context, guildId uint64) (bool, error) {
 	public := d.checkGuild(ctx, d.config.MainBotToken, guildId)
 	checks := []presenceCheck{public}
@@ -184,7 +173,6 @@ func (d *Daemon) whitelabelBot(ctx context.Context, botId uint64) (database.Whit
 	return d.database.Whitelabel.GetByBotId(ctx, botId)
 }
 
-// An error must never be read as "bot absent": it only means presence is unknown.
 func (d *Daemon) whitelabelToken(bot database.WhitelabelBot) (string, error) {
 	token, err := d.tokenKeyring.ResolveStored(bot.BotId, bot.Token, bot.TokenCiphertext, bot.TokenKeyVersion)
 	if err != nil {

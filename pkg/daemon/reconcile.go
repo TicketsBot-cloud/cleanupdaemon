@@ -21,20 +21,15 @@ const (
 	candidateQueryTimeout = 5 * time.Minute
 	enqueueBatchSize      = 1000
 
-	// The server counter reports the public bot's live guild count, so the
-	// listing must match it closely in both directions. The cache fallback holds
-	// stale rows, so it can only bound the listing from below, and loosely.
+	// The cache holds stale rows, so it only bounds the listing from below, and loosely.
 	counterTolerance = 0.02
 	cacheTolerance   = 0.10
 
-	// Guards against a listing that silently stops early between runs.
 	previousListingThreshold = 0.98
 )
 
-// Guild-scoped main database tables whose rows only exist because a bot was in
-// the guild. Children of tickets and panels are covered by their parents.
-// user_guilds and whitelabel_allowed_guilds are left out because they hold
-// guilds the bot was never in.
+// Children of tickets and panels are covered by their parents. user_guilds and
+// whitelabel_allowed_guilds are left out: they hold guilds the bot was never in.
 var candidateTables = []string{
 	"tickets",
 	"guild_ticket_counters",
@@ -80,11 +75,6 @@ func (d *Daemon) RunReconciler(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Reconcile enqueues every guild we hold data for that no bot is in and that
-// has no guild_leave_time row, catching leaves the worker never saw, and clears
-// queued purges for guilds a bot is still in. A failed public listing aborts
-// the run, since a partial list would enqueue live guilds. A failed whitelabel
-// bot only removes the guilds mapped to it from both steps.
 func (d *Daemon) Reconcile(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, reconcileTimeout)
 	defer cancel()
@@ -96,8 +86,6 @@ func (d *Daemon) Reconcile(ctx context.Context) error {
 	start := time.Now()
 	d.logger.Info("Starting guild reconciliation")
 
-	// Candidates are read before listing, so a guild that joins mid-listing has
-	// no data yet and cannot be mistaken for a missed leave.
 	candidates, err := d.loadCandidates(ctx)
 	if err != nil {
 		return fmt.Errorf("loading candidate guilds: %w", err)
@@ -164,9 +152,6 @@ func (d *Daemon) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-// reconcileLeaveTime backdates newly found leaves to the previous successful
-// run, but never by more than one interval, so a streak of failed runs cannot
-// make guilds due early.
 func reconcileLeaveTime(lastStart, start time.Time, interval time.Duration) time.Time {
 	if lastStart.IsZero() {
 		return start
@@ -333,9 +318,6 @@ func (d *Daemon) sanityReference(ctx context.Context, publicGuilds, whitelabelGu
 	return sanityReference{}, errors.New("neither SERVER_COUNTER_URL nor CACHE_URI is set")
 }
 
-// fetchCounterReference prefers /total, the shards-mode count. /shards is only
-// a fallback for when /total is not 200, because a resumed shard can report a
-// near-zero guild count while still showing as connected.
 func (d *Daemon) fetchCounterReference(ctx context.Context) (string, int, error) {
 	status, body, err := d.getCounter(ctx, "/total")
 	if err == nil {
@@ -395,8 +377,6 @@ func (d *Daemon) getCounter(ctx context.Context, path string) (int, []byte, erro
 	return resp.StatusCode, body, nil
 }
 
-// parseTotal returns fallback=true only when /total is not 200. A 200 that is
-// not a usable count is an error rather than a reason to trust /shards.
 func parseTotal(status int, body []byte) (int, bool, error) {
 	if status != http.StatusOK {
 		return 0, true, nil
@@ -427,8 +407,6 @@ type shardsResponse struct {
 	TotalGuilds     int  `json:"total_guilds"`
 }
 
-// guildCount only trusts the total when every shard is connected, since
-// disconnected shards contribute nothing and would make the reference too low.
 func (r shardsResponse) guildCount() (int, error) {
 	switch {
 	case !r.Success:
@@ -442,9 +420,6 @@ func (r shardsResponse) guildCount() (int, error) {
 	return r.TotalGuilds, nil
 }
 
-// checkAgainstReference rejects a reference below the floor, a listing more
-// than tolerance below it, and with twoSided also a listing more than
-// tolerance above it, which is how a near-zero reference shows up.
 func checkAgainstReference(listed, reference, floor int, tolerance float64, twoSided bool) error {
 	if reference < floor {
 		return fmt.Errorf("reference guild count %d is below the minimum of %d", reference, floor)
@@ -474,7 +449,6 @@ func checkSanity(listed, reference int, threshold float64) error {
 	return nil
 }
 
-// findUnlisted returns the candidates that appear in none of the listings, sorted.
 func findUnlisted(candidates map[uint64]struct{}, listings ...map[uint64]struct{}) []uint64 {
 	var out []uint64
 
@@ -492,7 +466,6 @@ outer:
 	return out
 }
 
-// findListed returns the ids that appear in at least one listing, in input order.
 func findListed(ids []uint64, listings ...map[uint64]struct{}) []uint64 {
 	var out []uint64
 	for _, id := range ids {
@@ -507,10 +480,6 @@ func findListed(ids []uint64, listings ...map[uint64]struct{}) []uint64 {
 	return out
 }
 
-// clearListedLeaves removes queued purges for guilds a bot is still in, which
-// covers whitelabel bots with no whitelabel_guilds row that the per-guild check
-// cannot see. Only rows written before the listing started are touched, so a
-// leave recorded mid-listing survives.
 func (d *Daemon) clearListedLeaves(ctx context.Context, listingStart time.Time, excluded map[uint64]struct{}, listings ...map[uint64]struct{}) (int64, error) {
 	queued, err := d.queuedLeavesBefore(ctx, listingStart)
 	if err != nil {
@@ -599,8 +568,6 @@ func (d *Daemon) loadCandidates(ctx context.Context) (map[uint64]struct{}, error
 	return out, nil
 }
 
-// loadTableGuilds returns nil, nil when the table does not exist, so one
-// dropped table does not abort reconciliation.
 func loadTableGuilds(ctx context.Context, pool *pgxpool.Pool, table string) ([]uint64, error) {
 	var out []uint64
 

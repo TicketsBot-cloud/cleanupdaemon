@@ -22,8 +22,6 @@ type discordClient struct {
 	budget  *invalidBudget
 }
 
-// Mirrors the gdl pre-request hook registered in main, so listing goes through
-// the same proxy as every other Discord request.
 func newDiscordClient(logger *zap.Logger, proxyUrl string, budget *invalidBudget) *discordClient {
 	baseUrl := "https://discord.com/api/v10"
 	if proxyUrl != "" {
@@ -38,9 +36,7 @@ func newDiscordClient(logger *zap.Logger, proxyUrl string, budget *invalidBudget
 	}
 }
 
-// listGuilds pages through GET /users/@me/guilds. Bots on large bot sharding
-// get a 400 without the shard param, which ranges over max_concurrency from
-// /gateway/bot (not the gateway shard ids).
+// Large-sharded bots need the shard param, which ranges over max_concurrency, not gateway shard ids.
 func (c *discordClient) listGuilds(ctx context.Context, token string) (map[uint64]struct{}, error) {
 	var gw struct {
 		SessionStartLimit struct {
@@ -84,8 +80,7 @@ func (c *discordClient) listGuildsShard(ctx context.Context, token string, shard
 			return err
 		}
 
-		// Discord returns short pages (198/199) mid-list, so only an empty
-		// page, or a cursor that stops advancing, marks the end.
+		// Discord returns short pages mid-list, so only an empty page or a stalled cursor ends it.
 		if len(page) == 0 {
 			return nil
 		}
@@ -128,7 +123,6 @@ func (c *discordClient) get(ctx context.Context, token, url string, dst any) err
 	return nil
 }
 
-// do performs a GET, retrying on 429 and 5xx, and returns any other status.
 func (c *discordClient) do(ctx context.Context, token, url string) (int, []byte, error) {
 	for attempt := 0; attempt < 8; attempt++ {
 		c.budget.wait(ctx)

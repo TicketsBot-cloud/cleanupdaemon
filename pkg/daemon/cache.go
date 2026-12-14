@@ -19,7 +19,6 @@ const (
 	userSweepTimeout   = 30 * time.Second
 )
 
-// guilds is last only for readability: the deletes share a transaction.
 var cacheGuildTables = []string{
 	"channels",
 	"members",
@@ -29,9 +28,6 @@ var cacheGuildTables = []string{
 	"guilds",
 }
 
-// withStatementTimeout runs fn in a transaction with a server-side statement
-// timeout, so a slow query is cancelled by Postgres rather than left running
-// after the client gives up.
 func withStatementTimeout(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, fn func(context.Context, pgx.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
@@ -74,8 +70,7 @@ func (d *Daemon) purgeCache(ctx context.Context, guildId uint64) error {
 	})
 }
 
-// The predicate is repeated inside the DELETE so that a user upserted between
-// the batch read and the delete keeps its refreshed last_seen.
+// The DELETE repeats the predicate so a user upserted after the batch read survives.
 const userSweepQuery = `
 WITH batch AS (
 	SELECT "user_id" FROM users WHERE "user_id" > $1 ORDER BY "user_id" LIMIT $2
@@ -89,9 +84,7 @@ WITH batch AS (
 )
 SELECT (SELECT MAX("user_id") FROM batch), (SELECT COUNT(*) FROM deleted);`
 
-// sweepCacheUsers walks cache users by primary key, since last_seen has no
-// index and a plain "WHERE last_seen < x LIMIT n" would rescan every surviving
-// row on each batch.
+// Walks by primary key since last_seen has no index and filtering on it rescans every batch.
 func (d *Daemon) sweepCacheUsers(ctx context.Context, retention time.Duration) {
 	if d.cachePool == nil {
 		return

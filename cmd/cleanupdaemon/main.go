@@ -115,7 +115,6 @@ func main() {
 		return
 	}
 
-	// Separate goroutine because a Run working through a large backlog can take days.
 	if reconcileInterval > 0 {
 		go daemon.RunReconciler(ctx, reconcileInterval)
 	} else {

@@ -29,20 +29,17 @@ const (
 	queryTimeout   = 30 * time.Second
 	dbPurgeTimeout = 2 * time.Minute
 
-	// Rows this far past retention mean purges are failing or falling behind.
 	stuckPurgeGrace = 7 * 24 * time.Hour
 )
 
 type Daemon struct {
-	logger   *zap.Logger
-	config   config.Config
-	client   *archiverclient.PurgingClient
-	database *database.Database
-	pool     *pgxpool.Pool
-	// nil when CACHE_URI is unset.
-	cachePool *pgxpool.Pool
-	discord   *discordClient
-	// Shared by every purge worker and the reconciler, since Cloudflare bans by IP.
+	logger       *zap.Logger
+	config       config.Config
+	client       *archiverclient.PurgingClient
+	database     *database.Database
+	pool         *pgxpool.Pool
+	cachePool    *pgxpool.Pool
+	discord      *discordClient
 	budget       *invalidBudget
 	tokenKeyring *encryption.Keyring
 
@@ -120,8 +117,6 @@ func (d *Daemon) Run(ctx context.Context) {
 	wg.Wait()
 }
 
-// processGuild must stay safe to call concurrently: it only shares the pools,
-// the archiver client and the logger, all of which are.
 func (d *Daemon) processGuild(ctx context.Context, guildId uint64) {
 	logger := d.logger.With(zap.Uint64("guild", guildId))
 
@@ -170,8 +165,6 @@ func (d *Daemon) deleteLeaveTime(ctx context.Context, guildId uint64) error {
 	return d.database.GuildLeaveTime.Delete(ctx, guildId)
 }
 
-// ensureStillLeft returns errLeaveCancelled when the queue row is gone, which
-// the guild create listener does when the bot is re-added.
 func (d *Daemon) ensureStillLeft(ctx context.Context, guildId uint64) error {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -215,9 +208,6 @@ func (d *Daemon) reportStuckPurges(ctx context.Context, retention time.Duration)
 	}
 }
 
-// The archiver delete is last because it is irreversible: any earlier failure
-// leaves the leave time in place and the whole purge is retried next run. Every
-// step is idempotent.
 func (d *Daemon) purgeGuild(ctx context.Context, guildId uint64) error {
 	if err := d.ensureStillLeft(ctx, guildId); err != nil {
 		return fmt.Errorf("before database purge: %w", err)

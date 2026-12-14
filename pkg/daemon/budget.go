@@ -9,8 +9,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// Discord bans an IP through Cloudflare after 10,000 invalid requests in 10
-// minutes, so we stop well short of that.
+// Discord bans an IP after 10,000 invalid requests in 10 minutes.
 const (
 	invalidBudgetLimit  = 5000
 	invalidBudgetWindow = 10 * time.Minute
@@ -25,9 +24,7 @@ func isInvalidStatus(status int) bool {
 	}
 }
 
-// invalidBudget is a sliding window of invalid responses, safe for concurrent
-// use. Callers that pass wait at the same moment can each record one more
-// response, so the limit can be overshot by at most the number of callers.
+// Callers passing wait at the same moment can each overshoot the limit by one response.
 type invalidBudget struct {
 	logger *zap.Logger
 	limit  int
@@ -50,7 +47,6 @@ func (b *invalidBudget) prune(now time.Time) {
 	b.events = b.events[i:]
 }
 
-// delay is how long a caller must wait before it may send a request.
 func (b *invalidBudget) delay(now time.Time) time.Duration {
 	b.mu.Lock()
 	defer b.mu.Unlock()
