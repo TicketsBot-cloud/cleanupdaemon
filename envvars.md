@@ -1,8 +1,13 @@
 - DB_URI
+- CACHE_URI (optional; when set, purges also delete the guild's cache rows, cache users unseen for the retention period are swept daily, and cache guilds are included in reconciliation)
 - LOG_ARCHIVER_URI
-- ONESHOT
+- ONESHOT (runs one reconciliation, if enabled, then one purge run, then exits)
 - PRODUCTION_MODE
-- RETENTION_PERIOD_DAYS
+- RETENTION_PERIOD_DAYS (default 30)
+- PURGE_CONCURRENCY (default 1; how many guilds are purged in parallel. Each worker holds a main database connection, so keep it within the pool size. All workers and the reconciler share a budget of 5,000 401, 403, 404 and 429 responses per 10 minutes and pause once it is spent)
+- RECONCILE_INTERVAL_HOURS (default 24; how often to compare stored guilds against every bot's guild list, enqueue missed leaves and clear queued purges for guilds a bot is still in. A run aborts if the public listing fails or is below 98% of the previous one. 0 disables it)
+- SERVER_COUNTER_URL (strongly recommended in production; base URL of the server counter. Reconciliation aborts unless the public bot's listed guild count is within 2% of its count. When unset, the listing only has to reach 90% of the cache guild count, a much weaker check. Reconciliation refuses to start when neither this nor CACHE_URI is set)
+- MIN_REFERENCE_GUILDS (default 100000; reconciliation aborts if the server counter or cache count is below this)
 - MAIN_BOT_TOKEN
 - DISCORD_PROXY_URL
 - WHITELABEL_TOKEN_KEYS // required, version:base64 pairs, for example 1:<base64 of 32 bytes>
